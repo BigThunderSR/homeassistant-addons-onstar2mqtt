@@ -9,6 +9,7 @@ const Commands = require('./commands');
 const logger = require('./logger');
 const { normalizeError } = require('./error-utils');
 const { buildSecrets, setSecrets, isEnabled: isRedactionEnabled, redactAlways } = require('./redact');
+const { saveVehicleInfo, loadVehicleInfo, getConfiguredVehicleInfo, isVehicleListUnavailable, fetchVehicleDetailsInfo, readRetainedVehicleInfo } = require('./vehicle-info');
 const fs = require('fs');
 const path = require('path');
 //const CircularJSON = require('circular-json');
@@ -225,12 +226,55 @@ const getVehicles = async commands => {
 }
 
 const getCurrentVehicle = async commands => {
-    const vehicles = await getVehicles(commands);
+    let vehicles;
+    try {
+        vehicles = await getVehicles(commands);
+    } catch (e) {
+        if (!isVehicleListUnavailable(e)) {
+            throw e;
+        }
+        logger.warn('Unable to retrieve account vehicles; continuing with configured VIN', { error: normalizeError(e) });
+        // onstarjs2 and the GM vehicle list use the upper-case VIN; topics and device identifiers must match.
+        const vin = onstarConfig.vin.toUpperCase();
+        const details = await fetchVehicleDetailsInfo(commands, vin);
+        if (details) {
+            const vehicle = new Vehicle({ vin, ...details });
+            logger.info(`Using vehicle info from getVehicleDetails: ${vehicle.toString()}`);
+            saveVehicleInfo(vehicle);
+            return vehicle;
+        }
+        const configured = getConfiguredVehicleInfo();
+        if (Object.keys(configured).length) {
+            logger.info('Using vehicle info from ONSTAR_VEHICLE_* settings', { configured });
+        }
+        const vehicle = new Vehicle({ vin, ...loadVehicleInfo(vin), ...configured });
+        vehicle.needsRetainedInfo = !vehicle.make || !vehicle.model || !vehicle.year;
+        return vehicle;
+    }
     const currentVeh = vehicles.find(v => v.vin.toLowerCase() === onstarConfig.vin.toLowerCase());
     if (!currentVeh) {
         throw new Error(`Configured vehicle VIN ${onstarConfig.vin} not available in account vehicles`);
     }
+    saveVehicleInfo(currentVeh);
     return currentVeh;
+}
+
+// Recover make/model/year from our own retained HA discovery configs so the device_tracker unique_id stays stable.
+const restoreVehicleInfoFromMQTT = async (client, mqttHA) => {
+    const vehicle = mqttHA.vehicle;
+    const info = await readRetainedVehicleInfo(client, mqttHA.prefix, vehicle.vin);
+    if (info) {
+        saveVehicleInfo({ vin: vehicle.vin, ...info });
+        Object.assign(vehicle, info, getConfiguredVehicleInfo());
+        logger.info(`Restored vehicle info from retained MQTT discovery config: ${vehicle.toString()}`);
+    } else {
+        // Publishing without make/model/year would bake "undefined" into new entity IDs and the device_tracker unique_id.
+        await publishAsync(client, mqttHA.getAvailabilityTopic(), 'false', { retain: true });
+        client.end();
+        throw new Error('Vehicle list is unavailable and no cached or retained vehicle info was found. '
+            + 'Set ONSTAR_VEHICLE_MAKE, ONSTAR_VEHICLE_MODEL and ONSTAR_VEHICLE_YEAR to start without it.');
+    }
+    delete vehicle.needsRetainedInfo;
 }
 
 const connectMQTT = async availabilityTopic => {
@@ -1342,6 +1386,9 @@ logger.info('!-- Starting OnStar2MQTT Polling --!');
         const mqttHA = new MQTT(vehicle, mqttConfig.prefix, mqttConfig.namePrefix);
         const availTopic = mqttHA.getAvailabilityTopic();
         const client = await connectMQTT(availTopic);
+        if (vehicle.needsRetainedInfo) {
+            await restoreVehicleInfoFromMQTT(client, mqttHA);
+        }
         await configureMQTT(commands, client, mqttHA);
 
         const configurations = new Map();
@@ -1523,11 +1570,10 @@ logger.info('!-- Starting OnStar2MQTT Polling --!');
                         await publishAsync(client, imageStateTopic, '', { retain: true });
                     }
                 } catch (e) {
-                    // On error, still create the entity but with empty state
-                    logger.error('Error publishing vehicle image, entity will be created but unavailable:', e);
+                    // Leave the retained image state alone so a transient API failure doesn't erase it.
+                    logger.warn(`Unable to refresh vehicle image, keeping the last published image: ${e.message}`);
                     try {
                         await publishAsync(client, imageConfig.topic, JSON.stringify(imageConfig.payload), { retain: true });
-                        await publishAsync(client, imageStateTopic, '', { retain: true });
                     } catch (publishError) {
                         logger.error('Failed to publish vehicle image entity config:', publishError);
                     }
@@ -1569,16 +1615,11 @@ logger.info('!-- Starting OnStar2MQTT Polling --!');
                         logger.info('Vehicle recall sensor created with empty state (no recalls found)');
                     }
                 } catch (e) {
-                    logger.error('Error publishing vehicle recall sensor:', e);
-                    // Still create the sensor even on error
+                    // Leave the retained recall state alone so an API failure doesn't report open recalls as cleared.
+                    logger.warn(`Unable to refresh vehicle recalls, keeping the last published state: ${e.message}`);
                     try {
                         const recallConfig = mqttHA.getVehicleRecallConfig();
-                        const emptyState = mqttHA.getVehicleRecallStatePayload({ data: { vehicleDetails: { recallInfo: [] } } });
-                        const recallStateTopic = `${mqttHA.prefix}/sensor/${mqttHA.instance}/vehicle_recalls/state`;
-                        
                         await publishAsync(client, recallConfig.topic, JSON.stringify(recallConfig.payload), { retain: true });
-                        await publishAsync(client, recallStateTopic, JSON.stringify(emptyState), { retain: true });
-                        logger.info('Vehicle recall sensor created with empty state due to error');
                     } catch (publishError) {
                         logger.error('Failed to publish vehicle recall sensor config:', publishError);
                     }

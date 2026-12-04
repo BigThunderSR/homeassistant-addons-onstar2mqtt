@@ -31,12 +31,12 @@
   },
   "homepage": "https://github.com/BigThunderSR/onstar2mqtt#readme",
   "dependencies": {
-    "axios": "^1.21.1",
+    "axios": "^1.22.0",
     "chromium-bidi": "^15.0.0",
     "convert-units": "^2.3.4",
     "dotenv": "^18.0.10",
     "jsonwebtoken": "^9.0.3",
-    "mqtt": "^5.16.1",
+    "mqtt": "^5.17.0",
     "onstarjs2": "^2.16.8",
     "uuid": "^14.0.3",
     "winston": "^3.19.0"
@@ -47,8 +47,8 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "c8": "^12.0.0",
-    "eslint": "^10.14.0",
-    "globals": "^17.14.0",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
     "mocha": "^12.0.3"
   },
   "allowScripts": {
