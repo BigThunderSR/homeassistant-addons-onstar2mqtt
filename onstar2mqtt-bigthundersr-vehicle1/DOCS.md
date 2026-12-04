@@ -219,6 +219,7 @@ The application automatically creates a **recall sensor** that displays vehicle 
 - **State**: Total number of recalls
 - **Update Frequency**: Checked on startup and every 7 days (configurable via `ONSTAR_RECALL_REFRESH`)
 - **Manual Check**: Use the "Get Vehicle Recall Info" button
+- **On Errors**: If the recall check fails, the last published state is kept
 
 ### Attributes
 
@@ -309,6 +310,7 @@ The application automatically creates an **image entity** displaying your vehicl
 - **Icon**: `mdi:car`
 - **Data**: Base64-encoded image (cached locally, works offline)
 - **Update**: Downloads once on startup, fallback to URL if download fails
+- **On Errors**: If the vehicle info can't be retrieved, the last published image is kept
 
 ### Example Lovelace Cards Using Vehicle Image
 
@@ -874,6 +876,7 @@ mode: single
 - The `device_tracker` auto discovery config is published to: `homeassistant/device_tracker/YOUR_CAR_VIN/config`
 - The GPS coordinates are still read from the original topic automatically at: `homeassistant/device_tracker/YOUR_CAR_VIN/getlocation/state`
 - The `device_tracker` can be found in HA by going to: `Settings --> Devices & services --> Entities`
+- The `device_tracker` name and unique ID are built from the vehicle's year, make and model, so changing them creates a new entity (see [Startup Fails With "Vehicle list is unavailable"](#startup-fails-with-vehicle-list-is-unavailable))
 
 ~~Unfortunately, the MQTT Device tracker uses a home/not_home state and the MQTT Json device tracker does not support
 the discovery schema so a manual entity configuration is required.~~
@@ -1258,3 +1261,28 @@ This enables a state cache that:
 - Persists the cache to disk so it survives restarts
 
 **Note:** When first enabling the state cache (or after clearing cache files), you may still see these warnings for a few refresh cycles until the cache builds up with complete data from the API.
+
+### Startup Fails With "Vehicle list is unavailable"
+
+The vehicle's make, model and year come from the OnStar vehicle list and are used for the Home Assistant device name and the `device_tracker` unique ID. If GM returns an error for that list (HTTP 404 or 5xx), the vehicle info is filled in from, in order:
+
+1. The OnStar vehicle details lookup for the configured VIN
+2. `ONSTAR_VEHICLE_MAKE`, `ONSTAR_VEHICLE_MODEL`, `ONSTAR_VEHICLE_YEAR` (optional settings, only used in this fallback)
+3. The last successful lookup, cached as `.vehicle_info_<VIN>.json` alongside the unit cache (`UNIT_CACHE_DIR`, then `TOKEN_LOCATION`)
+4. The retained Home Assistant discovery config previously published by onstar2mqtt
+
+Existing installs normally recover automatically from 3 or 4. If none of these has the info (e.g. a new install), startup stops with:
+
+```text
+Vehicle list is unavailable and no cached or retained vehicle info was found. Set ONSTAR_VEHICLE_MAKE, ONSTAR_VEHICLE_MODEL and ONSTAR_VEHICLE_YEAR to start without it.
+```
+
+#### Solution: Set the Vehicle Info
+
+```shell
+ONSTAR_VEHICLE_MAKE=Chevrolet
+ONSTAR_VEHICLE_MODEL=Bolt EUV
+ONSTAR_VEHICLE_YEAR=2023
+```
+
+If the vehicle already exists in Home Assistant, match what it currently shows: the device manufacturer is the make, and a device model of `2023 Bolt EUV` means year `2023` and model `Bolt EUV`. Different values rename the device and create a new `device_tracker` entity.
