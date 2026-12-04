@@ -9,6 +9,12 @@ export ONSTAR_PASSWORD=$(bashio::config 'ONSTAR_PASSWORD')
 export ONSTAR_TOTP=$(bashio::config 'ONSTAR_TOTP')
 export ONSTAR_PIN=$(bashio::config 'ONSTAR_PIN')
 export TOKEN_LOCATION=$(bashio::config 'TOKEN_LOCATION')
+# Leave unset when empty: the app treats a set variable as an override
+for name in ONSTAR_VEHICLE_MAKE ONSTAR_VEHICLE_MODEL ONSTAR_VEHICLE_YEAR; do
+  if bashio::config.has_value "$name"; then
+    export "$name=$(bashio::config "$name")"
+  fi
+done
 export ONSTAR_URL=$(bashio::config 'ONSTAR_URL')
 export ONSTAR_REFRESH=$(bashio::config 'ONSTAR_REFRESH')
 export ONSTAR_RECALL_REFRESH=$(bashio::config 'ONSTAR_RECALL_REFRESH')
