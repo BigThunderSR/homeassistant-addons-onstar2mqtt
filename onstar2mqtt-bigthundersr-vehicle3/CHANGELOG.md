@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.12.0
+
+**Bug Fixes:**
+
+- **Vehicle Info Fallback** - Keep running when GM's vehicle list is unavailable (HTTP 404) instead of exiting at startup. Make/model/year now fall back to the new optional `ONSTAR_VEHICLE_MAKE`, `ONSTAR_VEHICLE_MODEL` and `ONSTAR_VEHICLE_YEAR` options, a cached lookup, or the retained Home Assistant discovery config
+
+**Other Updates:**
+
+- Add optional Vehicle Make, Vehicle Model and Vehicle Year options. Existing installs normally don't need them; new installs must set them while GM's endpoint is down
+- Pickup latest upstream updates in [BigThunderSR/onstar2mqtt v2.12.0](https://github.com/BigThunderSR/onstar2mqtt/releases/tag/v2.12.0)
+
 ## 2.11.1
 
 **Bug Fixes:**

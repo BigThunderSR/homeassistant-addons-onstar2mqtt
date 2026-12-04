@@ -32,6 +32,18 @@ configuration:
     name: Token Location
     description: >-
       Strongly Recommended Setting: Location to store the long-lived OnStar tokens to persist container rebuilds. Recommendation is to use /ssl/vehicle3 (NOTE: you will need to create this directory first) if you wish to change the token location. Optional, but strongly recommended. Remove default value if you wish to use the default location of in-memory storage (not recommended).
+  ONSTAR_VEHICLE_MAKE:
+    name: Vehicle Make
+    description: >-
+      Optional. Vehicle make (e.g. Chevrolet). Only used when the OnStar vehicle list can't be retrieved; never overrides a successful lookup. Leave empty unless needed. If set, it must match the manufacturer Home Assistant currently shows.
+  ONSTAR_VEHICLE_MODEL:
+    name: Vehicle Model
+    description: >-
+      Optional. Vehicle model (e.g. Bolt EUV). Only used when the OnStar vehicle list can't be retrieved; never overrides a successful lookup. Leave empty unless needed. If set, it must match the model Home Assistant currently shows, without the year.
+  ONSTAR_VEHICLE_YEAR:
+    name: Vehicle Year
+    description: >-
+      Optional. Vehicle model year (e.g. 2023). Only used when the OnStar vehicle list can't be retrieved; never overrides a successful lookup. Leave empty unless needed. If set, it must match the year in the device model Home Assistant currently shows.
   ONSTAR_URL:
     name: OnStar URL (Deprecated)
     description: >-
