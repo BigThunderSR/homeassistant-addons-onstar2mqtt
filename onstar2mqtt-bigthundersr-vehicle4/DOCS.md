@@ -271,35 +271,32 @@ entities:
     name: Warranty Status
 ```
 
-## SXM Subscription Sensor
+## SXM Subscription Sensor (No Longer Available)
 
-Pressing the **Get SXM Subscription Info** button creates a sensor with SiriusXM satellite radio subscription details. _(New in OnStarJS 2.16.0)_
+**No longer available.** GM retired the endpoint that provided SiriusXM subscription data, and onstarjs2 2.17.0 has no replacement (`getSxmSubscriptionInfo` is deprecated and makes no request). The **Get SXM Subscription Info** button was removed.
 
-- **Entity**: `sensor.<vehicle_name>_sxm_subscription`
-- **Icon**: `mdi:radio`
-- **State**: Count of active subscriptions (e.g., `2 Subscribed`) or `None`
-- **Update**: On-demand when the "Get SXM Subscription Info" button is pressed
+The OnStar Plan sensor's `plan_info` attribute can still include a `type: "SXM"` entry. In testing it appeared only for the vehicle with a SiriusXM subscription, but it carried just a status, `isExpiring` and a radio ID (no plan name, package or dates), so it is not used for this sensor.
 
-### SXM Attributes
-
-- `active_subscriptions`: Number of subscriptions with marketType SUBSCRIBED
-- `total_subscriptions`: Total number of subscription records
-- `subscriptions`: Array of subscription objects with details (subscriptionName, packageId, marketType, startDate, endDate, services, etc.)
-- `radio_id`: SiriusXM radio device ID
-- `is_360_device`: Whether the device supports SXM 360L
-- `channel_account_info`: Channel account object (radioId, marketType, packageName, expiryDate, phoneNumber, message)
-- `package_name`: Current package name (from channelAccountInfo)
-- `expiry_date`: Package expiry date (from channelAccountInfo)
-- `last_updated`: Timestamp of last check
-
-### Example SXM Lovelace Card
+If you want that status in Home Assistant anyway, a template sensor can read it from the OnStar Plan sensor (updated when **Get OnStar Plan** is pressed). `none` only means GM returned no SXM entry:
 
 ```yaml
-type: entities
-title: SiriusXM Subscription
-entities:
-  - entity: sensor.my_car_sxm_subscription
-    name: Subscription Status
+template:
+  - sensor:
+      - name: "SXM Plan Status"
+        state: >
+          {{ (state_attr('sensor.<vehicle_name>_onstar_plan', 'plan_info') or [])
+             | selectattr('type', 'eq', 'SXM') | map(attribute='status') | list | first | default('none', true) }}
+```
+
+- **Entity**: `sensor.<vehicle_name>_sxm_subscription`
+- **State**: `Unavailable` if `{"command": "getSxmSubscriptionInfo"}` is still sent. This means the data cannot be retrieved, not that the vehicle has no subscription.
+- **Attributes**: `deprecated: true`, `message` (the onstarjs2 deprecation warning), `last_updated`
+
+Existing installations keep the old button entity until it is removed. Delete it in Home Assistant, or clear its retained discovery topics:
+
+```bash
+mosquitto_pub -r -n -t homeassistant/button/<VIN>/getsxmsubscriptioninfo/config
+mosquitto_pub -r -n -t homeassistant/button/<VIN>/getsxmsubscriptioninfo_monitor/config
 ```
 
 ## Vehicle Image Entity
@@ -483,6 +480,19 @@ For **Connected Access plan** users whose diagnostics returns 403, these 8 senso
 - **On-Demand**: These sensors are created/updated when you press either the **Get EV Charging Metrics** or **Refresh EV Charging Metrics** button
 - **Complementary**: These provide additional metrics not available in the automatic diagnostics (which refresh every 30 minutes)
 - **Persistent**: Sensor values remain until the next button press
+
+### Pull Refresh Before Diagnostics (Optional)
+
+The periodic diagnostics poll reads GM's stored vehicle health snapshot, which GM does not always refresh from the vehicle on its own. If odometer, battery level, range, or tire pressures stay frozen between polls, you can have OnStar2MQTT send a pull-to-refresh (`refreshEVChargingMetrics`) before the diagnostics read:
+
+| Variable                       | Default | Description                                                                        |
+| ------------------------------ | ------- | ---------------------------------------------------------------------------------- |
+| `ONSTAR_PULL_REFRESH_INTERVAL` | `0`     | Minimum time between refreshes, in milliseconds. `0` disables the feature.         |
+| `ONSTAR_PULL_REFRESH_SETTLE`   | `20000` | Time to wait after the refresh before reading diagnostics, in milliseconds.        |
+
+- **EV only**: The refresh uses the EV charging metrics endpoint. On non-EV vehicles it fails and logs a warning, and the poll continues normally.
+- **Wakes the vehicle**: Each refresh wakes the vehicle, so set the interval well above `ONSTAR_REFRESH`, for example `7200000` (2 hours).
+- **Diagnostics only**: The refresh updates the data read by the diagnostics poll. The `ev_charging_*` sensors above still update only when you press one of the EV charging metrics buttons.
 
 ### Example Lovelace Cards
 
@@ -714,12 +724,12 @@ _Data Retrieval:_
 - Get Diagnostics
 - **Dump Diagnostics** (fresh diagnostics request + raw dump for troubleshooting / fixtures; **enabled by default**, redacted by default)
 - **Get Vehicle Details** (new in OnStarJS 2.12.0)
-- **Get OnStar Plan** (new in OnStarJS 2.12.0 - plan details are **only populated for primary account holders**; shared accounts will receive `onstarInfo` with active status but plan details will be empty or trigger partial errors that are handled gracefully)
+- **Get OnStar Plan** (new in OnStarJS 2.12.0 - since onstarjs2 2.17.0, shared (driver) accounts were observed to receive the same plan details as the owner; only `onstarInfo` differs)
 - **Get EV Charging Metrics** (new in OnStarJS 2.12.0)
 - **Refresh EV Charging Metrics** (new in OnStarJS 2.14.0 - live data)
 - **Get Vehicle Recall Info** (new in OnStarJS 2.12.0)
 - **Get Warranty Info** (new in OnStarJS 2.16.0)
-- **Get SXM Subscription Info** (new in OnStarJS 2.16.0)
+- ~~Get SXM Subscription Info~~ (removed - SiriusXM subscription endpoint retired)
 
 **⚠️ Warning:** Only enable buttons you need and understand. Accidentally pressing the wrong button could trigger unwanted actions on your vehicle.
 
@@ -785,7 +795,7 @@ icon: "mdi:car-electric"
   - `{"command": "dumpDiagnostics"}`
 - Get Vehicle Details (get comprehensive vehicle information including specifications)
   - `{"command": "getVehicleDetails"}`
-- Get OnStar Plan (get OnStar service plan details and status — plan details are **only populated for primary account holders**; shared accounts will receive `onstarInfo` with active status but plan details will be empty or trigger partial errors that are handled gracefully)
+- Get OnStar Plan (get OnStar service plan details and status — since onstarjs2 2.17.0, shared (driver) accounts were observed to receive the same plan details as the owner; only `onstarInfo` differs)
   - `{"command": "getOnstarPlan"}`
 - Get Vehicle Recall Info (get active vehicle recall information)
   - `{"command": "getVehicleRecallInfo"}`
@@ -795,8 +805,8 @@ icon: "mdi:car-electric"
   - `{"command": "refreshEVChargingMetrics"}`
 - Get Warranty Info (get vehicle warranty coverage details)
   - `{"command": "getWarrantyInfo"}`
-- Get SXM Subscription Info (get SiriusXM subscription details)
-  - `{"command": "getSxmSubscriptionInfo"}`
+- ~~Get SXM Subscription Info~~ (SiriusXM subscription endpoint retired - sets the SXM sensor to `Unavailable`)
+  - ~~`{"command": "getSxmSubscriptionInfo"}`~~
 
 ### Trigger Precondition via Calendar
 
@@ -1071,10 +1081,10 @@ Commands Implemented in this Program:
 2. `getLocation`
 3. `diagnostics` (uses OnStar API v3 - retrieves comprehensive diagnostic data for all vehicle systems. Can be requested on-demand but diagnostic data is not real-time and reflects the last cached state from the API. Runs automatically during polling. See "Advanced Diagnostics Sensors" section above for details on the 7 diagnostic system sensors automatically created)
 4. `getVehicleDetails` (get comprehensive vehicle information including specifications)
-5. `getOnstarPlan` (get OnStar service plan details and status — plan details are **only populated for primary account holders**; shared accounts will receive `onstarInfo` with active status but plan details will be empty or trigger partial errors that are handled gracefully)
+5. `getOnstarPlan` (get OnStar service plan details and status — since onstarjs2 2.17.0, shared (driver) accounts were observed to receive the same plan details as the owner; only `onstarInfo` differs)
 6. `getVehicleRecallInfo` (get active vehicle recall information)
 7. `getWarrantyInfo` (get vehicle warranty coverage details and status)
-8. `getSxmSubscriptionInfo` (get SiriusXM satellite radio subscription details)
+8. ~~`getSxmSubscriptionInfo`~~ (SiriusXM subscription endpoint retired - sets the SXM sensor to `Unavailable`)
 
 ### Lovelace Dashboard
 

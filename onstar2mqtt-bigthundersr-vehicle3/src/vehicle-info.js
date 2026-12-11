@@ -44,7 +44,7 @@ const isVehicleListUnavailable = error => {
     return status === 404 || status >= 500;
 };
 
-// Same make/model/year as the vehicle list, via a different query on the garage endpoint.
+// Same make/model/year as the vehicle list, from the separate vehicle-details endpoint (year is a number there, a string in the list).
 async function fetchVehicleDetailsInfo(commands, vin) {
     try {
         const res = await commands.getVehicleDetails();
