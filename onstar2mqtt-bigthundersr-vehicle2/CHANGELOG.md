@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.13.0
+
+**New Features:**
+
+- **Pull Refresh Before Diagnostics (EV, optional)** - New Pull Refresh Interval and Settle Time options can request fresh vehicle data before each diagnostics read, for vehicles whose odometer, battery or tire values stay frozen. Off by default
+
+**Bug Fixes:**
+
+- **GM Garage API Migration** - Vehicle list, vehicle details, OnStar plan, recalls and warranty work again with GM's new endpoints (onstarjs2 2.17.0)
+- **Recall Sensor** - The Get Vehicle Recall Info button and the periodic recall check now update the recall sensor
+- **OnStar Plan Sensor** - Active plans are counted whether GM returns `Active` or `ACTIVE`
+- **Log Redaction** - With Log Redact enabled, the account holder's postal address and account numbers are now masked too
+
+**Breaking Changes:**
+
+- **SiriusXM** - GM retired the SiriusXM subscription endpoint. The Get SXM Subscription Info button is removed and the SXM sensor shows `Unavailable`. SXM plan status is still in the OnStar Plan sensor's `plan_info`; the Documentation tab has a template example and the commands to remove the old button
+- **OnStar Plan Sensor** - The `plan_expiry_info` attribute is removed (GM no longer returns it)
+
+**Other Updates:**
+
+- Vehicle Make, Model and Year are no longer needed for new installs now that GM's vehicle list works again; they are only used if the list becomes unavailable again
+- Pickup latest upstream updates in [BigThunderSR/onstar2mqtt v2.13.0](https://github.com/BigThunderSR/onstar2mqtt/releases/tag/v2.13.0)
+
 ## 2.12.0
 
 **Bug Fixes:**

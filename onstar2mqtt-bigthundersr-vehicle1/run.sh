@@ -18,6 +18,8 @@ done
 export ONSTAR_URL=$(bashio::config 'ONSTAR_URL')
 export ONSTAR_REFRESH=$(bashio::config 'ONSTAR_REFRESH')
 export ONSTAR_RECALL_REFRESH=$(bashio::config 'ONSTAR_RECALL_REFRESH')
+export ONSTAR_PULL_REFRESH_INTERVAL=$(bashio::config 'ONSTAR_PULL_REFRESH_INTERVAL')
+export ONSTAR_PULL_REFRESH_SETTLE=$(bashio::config 'ONSTAR_PULL_REFRESH_SETTLE')
 export ONSTAR_POLL_INTERVAL=$(bashio::config 'ONSTAR_POLL_INTERVAL')
 export ONSTAR_POLL_TIMEOUT=$(bashio::config 'ONSTAR_POLL_TIMEOUT')
 export ONSTAR_STATE_CACHE=$(bashio::config 'ONSTAR_STATE_CACHE')
