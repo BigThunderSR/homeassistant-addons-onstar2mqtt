@@ -160,10 +160,6 @@ class MQTT {
                 Name: 'getWarrantyInfo',
                 Icon: 'mdi:shield-check',
             },
-            GetSxmSubscriptionInfo: {
-                Name: 'getSxmSubscriptionInfo',
-                Icon: 'mdi:radio',
-            },
         }
     };
 

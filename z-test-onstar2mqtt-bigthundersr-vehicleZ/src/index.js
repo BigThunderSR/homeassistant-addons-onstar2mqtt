@@ -10,6 +10,8 @@ const logger = require('./logger');
 const { normalizeError } = require('./error-utils');
 const { buildSecrets, setSecrets, isEnabled: isRedactionEnabled, redactAlways } = require('./redact');
 const { saveVehicleInfo, loadVehicleInfo, getConfiguredVehicleInfo, isVehicleListUnavailable, fetchVehicleDetailsInfo, readRetainedVehicleInfo } = require('./vehicle-info');
+const { createPullRefresher, pullRefreshConfigFromEnv } = require('./pull-refresh');
+const { isActivePlan, getRecallPayload, logResponseData } = require('./garage');
 const fs = require('fs');
 const path = require('path');
 //const CircularJSON = require('circular-json');
@@ -17,68 +19,6 @@ const path = require('path');
 let buttonConfigsPublished = '';
 let refreshIntervalConfigPublished = '';
 let cachedVehicleImageBase64 = null; // Cache the downloaded image
-
-/**
- * Dynamically log all fields of an API response object.
- * Automatically handles primitives, arrays, and nested objects so that
- * new/removed API fields are logged without code changes.
- *
- * @param {string} header  - Banner label, e.g. "WARRANTY INFO"
- * @param {object} data    - The object whose keys should be logged
- * @param {object} [opts]  - Optional overrides
- * @param {string} [opts.arrayKey]  - Key within `data` holding the primary
- *                                     array to enumerate (items logged individually)
- * @param {string} [opts.itemLabel] - Label prefix for each array item, e.g. "Warranty"
- */
-const logResponseData = (header, data, opts = {}) => {
-    const border = '='.repeat(header.length + 6);
-    logger.info(`=== ${header} ===`);
-    if (!data || typeof data !== 'object') {
-        logger.info('(no data)');
-        logger.info(border);
-        return;
-    }
-    for (const [key, value] of Object.entries(data)) {
-        if (opts.arrayKey && key === opts.arrayKey) continue; // logged separately below
-        if (value === null || value === undefined) {
-            logger.info(`${key}: N/A`);
-        } else if (Array.isArray(value)) {
-            logger.info(`${key}: (${value.length} items)`);
-            logger.debug(`${key}: ${JSON.stringify(value)}`);
-        } else if (typeof value === 'object') {
-            const json = JSON.stringify(value);
-            if (json.length <= 200) {
-                logger.info(`${key}: ${json}`);
-            } else {
-                logger.info(`${key}: (${Object.keys(value).length} keys)`);
-                logger.debug(`${key}: ${json}`);
-            }
-        } else {
-            logger.info(`${key}: ${value}`);
-        }
-    }
-    if (opts.arrayKey && Array.isArray(data[opts.arrayKey])) {
-        const arr = data[opts.arrayKey];
-        const label = opts.itemLabel || opts.arrayKey;
-        logger.info(`${opts.arrayKey}: (${arr.length} items)`);
-        arr.forEach((item, i) => {
-            if (typeof item === 'object' && item !== null) {
-                const summary = Object.entries(item)
-                    .map(([k, v]) => {
-                        if (v === null || v === undefined) return `${k}: N/A`;
-                        if (Array.isArray(v)) return `${k}: [${v.join(', ')}]`;
-                        if (typeof v === 'object') return `${k}: (object)`;
-                        return `${k}: ${v}`;
-                    })
-                    .join(' | ');
-                logger.info(`  ${label} ${i + 1}: ${summary}`);
-            } else {
-                logger.info(`  ${label} ${i + 1}: ${item}`);
-            }
-        });
-    }
-    logger.info(border);
-};
 
 // Dump the raw diagnostics response from the "Dump Diagnostics" button.
 // Always logs; also writes a file when ONSTAR_DIAGNOSTIC_DUMP is 'file' or 'both'.
@@ -899,7 +839,7 @@ const configureMQTT = async (commands, client, mqttHA) => {
                         
                         // Count active plans - planInfo is inside vehicleDetails
                         const planInfo = vehicleDetails.planInfo || [];
-                        const activePlans = planInfo.filter(p => p.status === 'Active').length;
+                        const activePlans = planInfo.filter(isActivePlan).length;
                         
                         const sensorConfig = {
                             name: `${mqttHA.vehicle} OnStar Plan`,
@@ -924,7 +864,6 @@ const configureMQTT = async (commands, client, mqttHA) => {
                             active_plans: activePlans,
                             total_plans: planInfo.length,
                             plan_info: planInfo,
-                            plan_expiry_info: vehicleDetails.planExpiryInfo || [],
                             last_updated: completionTimestamp
                         };
                         
@@ -1145,20 +1084,32 @@ const configureMQTT = async (commands, client, mqttHA) => {
                         // channelAccountInfo is at the top level of sxmSubscriptionInfo, contains radioId, packageName, expiryDate
                         const channelInfo = sxmInfo.channelAccountInfo || null;
                         
-                        const sensorState = {
-                            state: activeSubscriptions > 0 ? `${activeSubscriptions} Subscribed` : 'None',
-                            active_subscriptions: activeSubscriptions,
-                            total_subscriptions: subscriptions.length,
-                            subscriptions: subscriptions,
-                            radio_id: channelInfo?.radioId || sxmInfo.radioId || null,
-                            is_360_device: sxmInfo.is360Device || null,
-                            channel_account_info: channelInfo,
-                            package_name: channelInfo?.packageName || null,
-                            expiry_date: channelInfo?.expiryDate || null,
-                            last_updated: completionTimestamp
-                        };
-                        
-                        logResponseData('SXM SUBSCRIPTION INFO', sxmInfo, { arrayKey: 'subscriptions', itemLabel: 'Subscription' });
+                        let sensorState;
+                        if (data?.deprecated) {
+                            // onstarjs2 no longer has an SXM endpoint; null data means unknown, not "no subscription".
+                            logger.warn(`getSxmSubscriptionInfo is unavailable: ${data.deprecationWarning}`);
+                            sensorState = {
+                                state: 'Unavailable',
+                                deprecated: true,
+                                message: data.deprecationWarning ?? null,
+                                last_updated: completionTimestamp
+                            };
+                        } else {
+                            sensorState = {
+                                state: activeSubscriptions > 0 ? `${activeSubscriptions} Subscribed` : 'None',
+                                active_subscriptions: activeSubscriptions,
+                                total_subscriptions: subscriptions.length,
+                                subscriptions: subscriptions,
+                                radio_id: channelInfo?.radioId || sxmInfo.radioId || null,
+                                is_360_device: sxmInfo.is360Device || null,
+                                channel_account_info: channelInfo,
+                                package_name: channelInfo?.packageName || null,
+                                expiry_date: channelInfo?.expiryDate || null,
+                                last_updated: completionTimestamp
+                            };
+                            
+                            logResponseData('SXM SUBSCRIPTION INFO', sxmInfo, { arrayKey: 'subscriptions', itemLabel: 'Subscription' });
+                        }
                         
                         logger.info('Publishing SXM subscription sensor configuration');
                         client.publish(sensorTopic, JSON.stringify(sensorConfig), { retain: true });
@@ -1224,14 +1175,11 @@ const configureMQTT = async (commands, client, mqttHA) => {
                             "completionTimestamp": completionTimestamp
                         }), { retain: true }
                     );
-                    const responseData = data?.response?.data;
-                    if (responseData) {
-                        logger.warn('Command response data:', { responseData });
-                        
-                        // Handle getVehicleRecallInfo command - create recall sensor
-                        if (command === 'getVehicleRecallInfo') {
+                    if (command === 'getVehicleRecallInfo') {
+                        const recallPayload = getRecallPayload(data);
+                        if (recallPayload) {
                             const recallConfig = mqttHA.getVehicleRecallConfig();
-                            const recallState = mqttHA.getVehicleRecallStatePayload(data.response);
+                            const recallState = mqttHA.getVehicleRecallStatePayload(recallPayload);
                             const recallStateTopic = `${mqttHA.prefix}/sensor/${mqttHA.instance}/vehicle_recalls/state`;
                             
                             logger.info('Publishing vehicle recall sensor configuration');
@@ -1240,7 +1188,13 @@ const configureMQTT = async (commands, client, mqttHA) => {
                             client.publish(recallStateTopic, JSON.stringify(recallState), { retain: true });
                             
                             logger.info(`Recall sensor updated: ${recallState.recall_count} total recalls, ${recallState.active_recalls_count} active`);
+                        } else {
+                            logger.warn('No recall data received from getVehicleRecallInfo');
                         }
+                    }
+                    const responseData = data?.response?.data;
+                    if (responseData) {
+                        logger.warn('Command response data:', { responseData });
                         
                         // Handle getEVChargingMetrics and refreshEVChargingMetrics commands - create EV charging sensors
                         if (command === 'getEVChargingMetrics' || command === 'refreshEVChargingMetrics') {
@@ -1392,6 +1346,15 @@ logger.info('!-- Starting OnStar2MQTT Polling --!');
         await configureMQTT(commands, client, mqttHA);
 
         const configurations = new Map();
+        const pullRefreshConfig = pullRefreshConfigFromEnv();
+        const pullRefresher = createPullRefresher({
+            ...pullRefreshConfig,
+            refresh: () => commands.refreshEVChargingMetrics(),
+            logger,
+        });
+        if (pullRefresher.enabled) {
+            logger.info('Pull refresh before diagnostics enabled', pullRefreshConfig);
+        }
         const run = async () => {
             let topicArray;
             if (!mqttConfig.pollingStatusTopic) {
@@ -1448,6 +1411,7 @@ logger.info('!-- Starting OnStar2MQTT Polling --!');
 
             const states = new Map();
             const v = vehicle;
+            await pullRefresher.maybeRefresh();
             logger.info('Requesting diagnostics');
             logger.debug(`GetSupported: ${v.getSupported()}`);
 
@@ -1834,11 +1798,11 @@ logger.info('!-- Starting OnStar2MQTT Polling --!');
         const checkRecalls = async () => {
             try {
                 logger.info('Checking vehicle recalls...');
-                const recallData = await commands.getVehicleRecallInfo();
+                const recallPayload = getRecallPayload(await commands.getVehicleRecallInfo());
                 
-                if (recallData && recallData.response) {
+                if (recallPayload) {
                     const recallConfig = mqttHA.getVehicleRecallConfig();
-                    const recallState = mqttHA.getVehicleRecallStatePayload(recallData.response);
+                    const recallState = mqttHA.getVehicleRecallStatePayload(recallPayload);
                     const recallStateTopic = `${mqttHA.prefix}/sensor/${mqttHA.instance}/vehicle_recalls/state`;
                     
                     await publishAsync(client, recallConfig.topic, JSON.stringify(recallConfig.payload), { retain: true });
