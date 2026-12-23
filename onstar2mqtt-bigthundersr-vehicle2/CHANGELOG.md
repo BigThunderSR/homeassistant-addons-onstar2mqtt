@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.13.1
+
+**Bug Fixes:**
+
+- **Remote Start** - Cabin temperature is now applied when starting the vehicle
+- **OnStarJS2 2.17.1** - Include GM error details in garage API errors
+
+**Other Updates:**
+
+- Pickup latest upstream updates in [BigThunderSR/onstar2mqtt v2.13.1](https://github.com/BigThunderSR/onstar2mqtt/releases/tag/v2.13.1)
+- Update to OnStarJS2 2.17.1
+
 ## 2.13.0
 
 **New Features:**
